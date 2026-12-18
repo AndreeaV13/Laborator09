@@ -67,19 +67,40 @@ class ChatClient(
         }
     }
 
+    // pune un mesaj pe ecran, daca fereastra de conversatie e deschisa
+    private fun showInConversation(message: Message) {
+        val chatActivity = context as? ChatActivity ?: return
+        val fragmentManager: FragmentManager = chatActivity.supportFragmentManager
+        val fragment: Fragment? = fragmentManager.findFragmentByTag(Constants.FRAGMENT_TAG)
+        if (fragment is ChatConversationFragment && fragment.isVisible) {
+            fragment.appendMessage(message)   // appendMessage face singur post() pe UI
+        }
+    }
+
+    // ===== Ex 6: "postasul" care TRIMITE =====
     private inner class SendThread : Thread() {
         override fun run() {
             val printWriter: PrintWriter? = Utilities.getWriter(socket!!)
             if (printWriter != null) {
                 Log.d(Constants.TAG, "Sending messages to ${socket!!.inetAddress}:${socket!!.localPort}")
-                // TODO exercise 6
-                // iterate while the thread is not yet interrupted
-                // - get the content (a line) from the messageQueue, if available, using the take() method
-                // - if the content is not null
-                //   - send the content to the PrintWriter, as a line, then call flush() (the writer is buffered)
-                //   - create a Message instance, with the content received and Constants.MESSAGE_TYPE_SENT as message type
-                //   - add the message to the conversationHistory
-                //   - if the ChatConversationFragment is visible (query the FragmentManager for the Constants.FRAGMENT_TAG tag)
+                try {
+                    while (!isInterrupted) {
+                        // take() ASTEAPTA pana apare un mesaj in coada (pus de butonul Send)
+                        val content: String? = messageQueue.take()
+                        if (content != null) {
+                            Log.d(Constants.TAG, "Sending the message: $content")
+                            printWriter.println(content)   // trimite linia...
+                            printWriter.flush()            // ...chiar acum (writer-ul e cu buffer)
+
+                            val message = Message(content, Constants.MESSAGE_TYPE_SENT)
+                            conversationHistory.add(message)
+                            showInConversation(message)
+                        }
+                    }
+                } catch (interruptedException: InterruptedException) {
+                    // apare normal cand oprim thread-ul cu stopThread()
+                    Log.e(Constants.TAG, "An exception has occurred: ${interruptedException.message}")
+                }
             }
 
             Log.i(Constants.TAG, "Send Thread ended")
@@ -90,20 +111,26 @@ class ChatClient(
         }
     }
 
+    // ===== Ex 7: "urechea" care PRIMESTE =====
     private inner class ReceiveThread : Thread() {
         override fun run() {
             val bufferedReader: BufferedReader? = Utilities.getReader(socket!!)
             if (bufferedReader != null) {
                 Log.d(Constants.TAG, "Receiving messages from ${socket!!.inetAddress}:${socket!!.localPort}")
-                // TODO: exercise 7
-                // iterate while the thread is not yet interrupted, inside a try block that catches IOException (thrown when the socket is closed)
-                // - receive the content (a line) from the bufferedReader, if available
-                // - if the content is null, the other side closed the connection: exit the loop
-                // - if the content is not null
-                //   - create a Message instance, with the content received and Constants.MESSAGE_TYPE_RECEIVED as message type
-                //   - add the message to the conversationHistory
-                //   - if the ChatConversationFragment is visible (query the FragmentManager for the Constants.FRAGMENT_TAG tag)
-                //   append the message to the graphic user interface
+                try {
+                    while (!isInterrupted) {
+                        // readLine() ASTEAPTA o linie; null = celalalt a inchis conexiunea
+                        val content: String = bufferedReader.readLine() ?: break
+                        Log.d(Constants.TAG, "Received the message: $content")
+
+                        val message = Message(content, Constants.MESSAGE_TYPE_RECEIVED)
+                        conversationHistory.add(message)
+                        showInConversation(message)
+                    }
+                } catch (ioException: IOException) {
+                    // apare cand socket-ul se inchide
+                    Log.e(Constants.TAG, "An exception has occurred: ${ioException.message}")
+                }
             }
 
             Log.i(Constants.TAG, "Receive Thread ended")
